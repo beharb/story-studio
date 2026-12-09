@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="sq">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Albanian Post Sporti</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="AP Studio">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#cc2424">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="common.css">
+<style>
+/* 4:5 post, same size as Fotolajm */
+.frame{aspect-ratio:4/5}
+.result[hidden]{display:none}
+@media (max-width:820px){.frame{height:auto;width:min(100%,460px,calc(58vh*4/5));width:min(100%,460px,calc(58svh*4/5))}}
+:root{--red:#f8d536;--red-ink:#161616}
+.tpl{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tpl button{font:inherit;font-size:13px;font-weight:600;border:1.5px solid var(--line);background:transparent;color:var(--fg);border-radius:10px;padding:8px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:6px}
+.tpl button[aria-pressed=true]{border-color:var(--red);background:var(--field)}
+.tpl i{display:block;width:44px;aspect-ratio:4/5;border-radius:4px;background:#5b6470;position:relative}
+.tpl i::after{content:"";position:absolute;left:8%;right:8%;bottom:7%;height:34%}
+.tpl .k{box-shadow:inset 0 0 0 2px #f8d536}.tpl .k::after{background:#151515}
+.tpl .v::after{background:#f8d536}
+</style>
+
+<header><a class="back" href="./">← Menyja</a><span class="mark">Albanian Post</span><span class="sub">Sporti · Citim · 4:5</span></header>
+
+<div class="inapp" id="nojs" style="max-width:1100px;margin:0 auto 18px">
+  <b>Kjo faqe nuk po punon këtu.</b> Je duke e parë si pamje paraprake (Files, WhatsApp, Mail…), ku fotot nuk funksionojnë.
+  Në iPhone hape nga një <b>link</b> (adresë interneti) në <b>Safari</b> ose Chrome.
+</div>
+
+<div class="app">
+  <div class="stage">
+    <div class="frame" id="frame">
+      <canvas id="cv" width="2160" height="2700" aria-label="Pamja e citimit"></canvas>
+    </div>
+    <div class="hint">Tërhiqe foton për ta lëvizur; me dy gishta e zmadhon.</div>
+  </div>
+
+  <form class="panel" id="form" autocomplete="off">
+    <div class="group">
+      <span class="lab">Modeli</span>
+      <div class="tpl" id="tpl">
+        <button type="button" data-t="kornize"><i class="k"></i>Kuti me kornizë</button>
+        <button type="button" data-t="verdhe"><i class="v"></i>Kuti e verdhë</button>
+      </div>
+    </div>
+
+    <div class="group">
+      <span class="lab">Fotoja</span>
+      <div class="drop" id="drop" tabindex="0" role="button"><b>Ngarko foton</b><br>ose tërhiqe këtu, ose ngjite (Ctrl/Cmd+V)</div>
+      <input type="file" id="file" accept="image/*" hidden>
+      <div class="row"><span class="small">Zmadhimi</span><input type="range" id="zoom" min="100" max="300" step="1" value="100"><output id="zoomOut">100%</output></div>
+      <div class="row"><span class="small">Errësimi</span><input type="range" id="shade" min="0" max="80" step="1" value="0"><output id="shadeOut">0%</output></div>
+    </div>
+
+    <div class="group">
+      <label for="quote">Citimi</label>
+      <textarea id="quote" maxlength="400" rows="5">Teksti i plotë i citimit nga konferenca për shtyp vendoset këtu. Kutia rritet lart vetvetiu, kështu që ka vend për *dy, tre apo edhe katër fjali* pa e humbur fotografinë.</textarea>
+      <div class="small">Vendosi fjalët kyçe mes yjeve, p.sh. <b>*fjalët kyçe*</b>, që të theksohen.</div>
+      <div class="row"><span class="small">Madhësia</span><input type="range" id="size" min="40" max="70" step="1" value="52"><output id="sizeOut">52</output></div>
+    </div>
+
+    <div class="group">
+      <label for="who">Kush e tha</label>
+      <input type="text" id="who" value="Steven Gerrard" maxlength="40">
+    </div>
+
+    <div class="inapp" id="inapp" hidden>Je brenda Instagramit ose Facebook-ut, ku skedarët nuk ruhen dot. Hape këtë faqe në Safari ose Chrome (menyja ⋯ → “Hap në shfletues”).</div>
+    <div class="btns"><button type="submit" class="btn primary" id="save">Ruaj PNG</button></div>
+    <div class="status" id="status" role="status"></div>
+    <div class="result" id="result" hidden>
+      <img id="resultImg" alt="Citimi i gatshëm" hidden>
+      <video id="resultVid" controls muted playsinline loop hidden></video>
+      <button type="button" class="btn primary" id="shareBtn" hidden>Ruaj në telefon</button>
+      <div class="small" id="resultHint" style="text-align:center">Ose mbaje shtypur foton → “Ruaj”.</div>
+    </div>
+  </form>
+</div>
+
+<script src="common.js"></script>
+<script>
+/* Two quote templates rebuilt from the AP Sports PDFs ("Citim – kuti me kornizë", "Citim – kuti e verdhë").
+   The box is anchored at the bottom (y 1260) and grows upwards with the number of lines. */
+/* laid out in 1080 × 1350 units, drawn at 2× (2160 × 2700) so text and logo stay sharp on retina screens and in the PNG */
+const W=1080,H=1350,R=2;
+const cv=$("cv"),ctx=cv.getContext("2d");
+const S={photo:null,ox:0,oy:0,t:"kornize"};
+const LOGO=new Image();LOGO.onload=()=>draw();LOGO.src="logo-hd.png";   /* 3× logo, sharp at 2× */
+const SERIF='"Noto Serif Display",Georgia,serif';
+
+/* everything measured off the PDFs at 1080 × 1350 */
+const T={
+  kornize:{box:"#151515",text:"#ffffff",hl:"#fcd52f",mark:"#fcd52f",name:"#fcd52f",frame:"#fcd52f",
+    textX:130,maxW:835,lead:1.125,padTop:82,nameX:203,dashX:128},
+  verdhe:{box:"#f8d536",text:"#161616",hlBg:"#ffffff",mark:"#161616",name:"#161616",
+    textX:230,maxW:760,lead:1.085,padTop:50,nameX:305,dashX:230}
+};
+const SQ=0.92,BOX_L=81,BOX_R=1000,BOX_B=1260,NAME_BASE=1210,LAST_BASE=1145,CAP=0.70,NAME_PX=31,DASH_W=56;
+
+/* "text with *highlighted words*" → [{w,hl}] */
+function parseWords(src){
+  /* each word is a list of parts, so a star inside a word ("fjal*ët*") still keeps it one word */
+  const words=[];let hl=false,cur=null;
+  for(const ch of src){
+    if(ch==="*"){hl=!hl;continue}
+    if(/\s/.test(ch)){cur=null;continue}
+    if(!cur){cur={parts:[]};words.push(cur)}
+    const last=cur.parts[cur.parts.length-1];
+    if(last&&last.hl===hl)last.w+=ch;else cur.parts.push({w:ch,hl});
+  }
+  return words;
+}
+/* positions of every piece of a line, plus the highlighted runs (one box per run) */
+function layoutLine(ln,sp,pad,x0){
+  let x=x0,prevHl=false,run=null;const parts=[],runs=[];
+  ln.forEach((m,j)=>{
+    if(j)x+=sp;
+    m.parts.forEach(p=>{
+      if(p.hl&&!prevHl){x+=pad;run={x0:x};runs.push(run)}
+      if(!p.hl&&prevHl){x+=pad;run=null}
+      const w=ctx.measureText(p.w).width;parts.push({w:p.w,hl:p.hl,x});x+=w;
+      if(p.hl)run.x1=x;prevHl=p.hl;
+    });
+    /* the run carries over the space only when the next word starts highlighted too */
+    const nx=ln[j+1];if(prevHl&&!(nx&&nx.parts[0].hl)){x+=pad;prevHl=false;run=null}
+  });
+  return {parts,runs,end:x};
+}
+function wrapWords(words,maxW,sp,pad,x0){
+  const lines=[];let cur=[];
+  words.forEach(m=>{const t=[...cur,m];if(cur.length&&layoutLine(t,sp,pad,0).end>maxW){lines.push(cur);cur=[m]}else cur=t});
+  if(cur.length)lines.push(cur);
+  return lines;
+}
+
+function drawQuoteMark(color,x,top,h){
+  ctx.save();ctx.font=`800 200px ${SERIF}`;
+  const m=ctx.measureText("“"),gh=m.actualBoundingBoxAscent+m.actualBoundingBoxDescent;
+  const k=h/(gh||1);
+  ctx.font=`800 ${200*k}px ${SERIF}`;ctx.fillStyle=color;
+  const m2=ctx.measureText("“");
+  ctx.fillText("“",x+m2.actualBoundingBoxLeft,top+m2.actualBoundingBoxAscent);ctx.restore();
+}
+function spaced(text,x,y,sp){for(const ch of text){ctx.fillText(ch,x,y);x+=ctx.measureText(ch).width+sp}}
+
+function draw(){
+  const t=T[S.t];
+  ctx.setTransform(R,0,0,R,0,0);ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality="high";
+  ctx.clearRect(0,0,W,H);
+  if(S.photo){
+    const r=coverRect(S,S.photo.width,S.photo.height,W,H,+$("zoom").value/100);
+    ctx.drawImage(S.photo,r.x,r.y,r.w,r.h);
+  }else{
+    ctx.fillStyle="#3b3d41";ctx.fillRect(0,0,W,H);
+    ctx.fillStyle="#56585d";ctx.font='500 44px "IBM Plex Sans",sans-serif';ctx.textAlign="center";
+    ctx.fillText("Ngarko një foto",W/2,H*0.36);ctx.textAlign="left";
+  }
+  const shade=+$("shade").value/100;
+  if(shade){ctx.fillStyle=`rgba(0,0,0,${shade})`;ctx.fillRect(0,0,W,H)}
+  if(LOGO.complete&&LOGO.naturalWidth)ctx.drawImage(LOGO,81,74,152,72);
+
+  /* quote text */
+  const size=+$("size").value,lead=size*t.lead;
+  ctx.textBaseline="alphabetic";ctx.font=`800 ${size}px ${SERIF}`;
+  /* the PDFs' face is a touch narrower than Noto Serif Display, so the text is squeezed to SQ of its width */
+  const lines=wrapWords(parseWords($("quote").value),t.maxW/SQ,ctx.measureText(" ").width,t.hlBg?12:0);
+  const n=Math.max(lines.length,1),first=LAST_BASE-(n-1)*lead,capTop=first-size*CAP;
+  const top=capTop-t.padTop;
+
+  ctx.fillStyle=t.box;ctx.fillRect(BOX_L,top,BOX_R-BOX_L,BOX_B-top);
+  if(S.t==="kornize")drawQuoteMark(t.mark,125,top-61,80);
+  else drawQuoteMark(t.mark,128,capTop-11,66);
+
+  /* lay out each line: words with spaces; in the yellow template a highlighted run gets
+     PAD of room on both sides so its white box doesn't touch the words next to it */
+  const sp=ctx.measureText(" ").width,PAD=t.hlBg?12:0;
+  lines.forEach((ln,i)=>{
+    const y=first+i*lead,items=layoutLine(ln,sp,PAD,0);
+    ctx.save();ctx.setTransform(SQ*R,0,0,R,t.textX*R,0);
+    if(t.hlBg){ctx.fillStyle=t.hlBg;items.runs.forEach(r=>ctx.fillRect(r.x0-PAD,y-size*0.84,r.x1-r.x0+PAD*2,size*1.1))}
+    items.parts.forEach(p=>{ctx.fillStyle=p.hl&&t.hl?t.hl:t.text;ctx.fillText(p.w,p.x,y)});
+    ctx.restore();
+  });
+
+  /* — NAME */
+  const who=$("who").value.trim().toUpperCase();
+  if(who){
+    ctx.fillStyle=t.name;ctx.fillRect(t.dashX,NAME_BASE-13,DASH_W,4);
+    ctx.font=`800 ${NAME_PX}px ${SERIF}`;spaced(who,t.nameX,NAME_BASE,1.2);
+  }
+
+  if(t.frame){ctx.strokeStyle=t.frame;ctx.lineWidth=28;ctx.strokeRect(0,0,W,H)}
+}
+
+function paintTpl(){[...$("tpl").children].forEach(b=>b.setAttribute("aria-pressed",b.dataset.t===S.t))}
+function sync(){
+  $("zoomOut").textContent=$("zoom").value+"%";
+  $("shadeOut").textContent=$("shade").value+"%";
+  $("sizeOut").textContent=$("size").value;
+  paintTpl();draw();
+  store("ap-sporti-draft",JSON.stringify({t:S.t,quote:$("quote").value,who:$("who").value,size:$("size").value,shade:$("shade").value}));
+}
+[...$("tpl").children].forEach(b=>b.onclick=()=>{S.t=b.dataset.t;sync()});
+
+function setPhoto(file){
+  if(!file||!file.type.startsWith("image/"))return;
+  const url=URL.createObjectURL(file),i=new Image();
+  i.onload=()=>{S.photo=i;S.ox=0;S.oy=0;$("zoom").value=100;$("result").hidden=true;$("frame").classList.add("has-photo");sync()};
+  i.src=url;
+}
+$("drop").onclick=()=>$("file").click();
+$("drop").onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();$("file").click()}};
+$("file").onchange=e=>setPhoto(e.target.files[0]);
+["dragover","drop"].forEach(ev=>document.addEventListener(ev,e=>{e.preventDefault();if(ev==="drop")setPhoto(e.dataTransfer.files[0])}));
+document.addEventListener("paste",e=>{const f=[...(e.clipboardData?.files||[])][0];if(f)setPhoto(f)});
+setupFraming(cv,S,W,$("zoom"),()=>!!S.photo,draw);
+
+$("form").addEventListener("input",sync);
+$("form").addEventListener("change",sync);
+$("form").addEventListener("submit",async e=>{
+  e.preventDefault();
+  $("status").textContent="Duke përgatitur…";
+  const blob=await new Promise(r=>cv.toBlob(r,"image/png"));
+  await saveFile(blob,"png","albanianpost-sporti-"+slugOf($("who").value||$("quote").value));
+});
+
+(function init(){
+  try{const d=JSON.parse(load("ap-sporti-draft")||"null");if(d){if(T[d.t])S.t=d.t;$("quote").value=d.quote??"";$("who").value=d.who??"";$("size").value=d.size??52;$("shade").value=d.shade??0}}catch(e){}
+  sync();
+  Promise.all([
+    document.fonts.load(`800 52px ${SERIF}`,"ËÇë“"),
+    document.fonts.load('500 44px "IBM Plex Sans"',"Ngarko")
+  ]).catch(()=>{}).then(draw);
+  document.fonts.ready.then(draw);
+  scriptsRunning();
+})();
+</script>
